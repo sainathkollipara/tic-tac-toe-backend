@@ -44,10 +44,12 @@ type Game struct {
 	Winner      Player
 	State       GameState
 	MoveCount   int
+	PlayerXID   string
+	PlayerOID   string
 }
 
-// NewGame creates a new game with given id, size and win length.
-func NewGame(id string, size int, winLength int) *Game {
+// NewGame creates a new game with given id, size, win length, and optional player ids.
+func NewGame(id string, size int, winLength int, playerXID, playerOID string) *Game {
 	if size < 1 {
 		size = 3
 	}
@@ -70,14 +72,16 @@ func NewGame(id string, size int, winLength int) *Game {
 		Winner:      PlayerNone,
 		State:       StateActive,
 		MoveCount:   0,
+		PlayerXID:   playerXID,
+		PlayerOID:   playerOID,
 	}
 }
 
 var (
-	ErrNotActive       = errors.New("game is not active")
-	ErrNotPlayersTurn  = errors.New("not player's turn")
-	ErrCellOccupied    = errors.New("cell already occupied")
-	ErrOutOfBounds     = errors.New("coordinates out of bounds")
+	ErrNotActive      = errors.New("game is not active")
+	ErrNotPlayersTurn = errors.New("not player's turn")
+	ErrCellOccupied   = errors.New("cell already occupied")
+	ErrOutOfBounds    = errors.New("coordinates out of bounds")
 )
 
 // MakeMove attempts to apply a move for player p at (x,y).
@@ -85,7 +89,13 @@ func (g *Game) MakeMove(userID string, x, y int, p Player) error {
 	if g.State != StateActive {
 		return ErrNotActive
 	}
+	// validate turn by player symbol
 	if p != g.CurrentTurn {
+		return ErrNotPlayersTurn
+	}
+	// validate turn by user id when available
+	expected := g.currentUserID()
+	if expected != "" && userID != expected {
 		return ErrNotPlayersTurn
 	}
 	if x < 0 || y < 0 || x >= g.BoardSize || y >= g.BoardSize {
@@ -115,6 +125,14 @@ func (g *Game) MakeMove(userID string, x, y int, p Player) error {
 		g.CurrentTurn = PlayerX
 	}
 	return nil
+}
+
+// currentUserID returns the expected user id for the current turn, or empty if not set.
+func (g *Game) currentUserID() string {
+	if g.CurrentTurn == PlayerX {
+		return g.PlayerXID
+	}
+	return g.PlayerOID
 }
 
 // IsDraw returns true when board is full and there is no winner.

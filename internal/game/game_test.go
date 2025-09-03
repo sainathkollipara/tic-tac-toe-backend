@@ -4,7 +4,7 @@ import "testing"
 
 func TestHorizontalWin(t *testing.T) {
 	t.Run("3x3 horizontal", func(t *testing.T) {
-		g := NewGame("h1", 3, 3)
+		g := NewGame("h1", 3, 3, "u1", "u2")
 		_ = g.MakeMove("u1", 0, 0, PlayerX)
 		_ = g.MakeMove("u2", 0, 1, PlayerO)
 		_ = g.MakeMove("u1", 1, 0, PlayerX)
@@ -21,7 +21,7 @@ func TestHorizontalWin(t *testing.T) {
 
 func TestVerticalWin(t *testing.T) {
 	t.Run("3x3 vertical", func(t *testing.T) {
-		g := NewGame("v1", 3, 3)
+		g := NewGame("v1", 3, 3, "u1", "u2")
 		_ = g.MakeMove("u1", 0, 0, PlayerX)
 		_ = g.MakeMove("u2", 1, 0, PlayerO)
 		_ = g.MakeMove("u1", 0, 1, PlayerX)
@@ -38,7 +38,7 @@ func TestVerticalWin(t *testing.T) {
 
 func TestDiagonalWin(t *testing.T) {
 	t.Run("3x3 diagonal", func(t *testing.T) {
-		g := NewGame("d1", 3, 3)
+		g := NewGame("d1", 3, 3, "u1", "u2")
 		_ = g.MakeMove("u1", 0, 0, PlayerX)
 		_ = g.MakeMove("u2", 1, 0, PlayerO)
 		_ = g.MakeMove("u1", 1, 1, PlayerX)
@@ -55,7 +55,7 @@ func TestDiagonalWin(t *testing.T) {
 
 func TestNoWinOngoing(t *testing.T) {
 	t.Run("ongoing game", func(t *testing.T) {
-		g := NewGame("o1", 3, 3)
+		g := NewGame("o1", 3, 3, "u1", "u2")
 		_ = g.MakeMove("u1", 0, 0, PlayerX)
 		_ = g.MakeMove("u2", 1, 0, PlayerO)
 		_ = g.MakeMove("u1", 2, 0, PlayerX)
@@ -70,7 +70,7 @@ func TestNoWinOngoing(t *testing.T) {
 
 func TestDrawDetection(t *testing.T) {
 	t.Run("draw 3x3", func(t *testing.T) {
-		g := NewGame("draw1", 3, 3)
+		g := NewGame("draw1", 3, 3, "u1", "u2")
 		moves := []struct {
 			x int
 			y int
@@ -87,7 +87,11 @@ func TestDrawDetection(t *testing.T) {
 			{2, 2, PlayerX},
 		}
 		for _, m := range moves {
-			_ = g.MakeMove("u", m.x, m.y, m.p)
+			user := "u1"
+			if m.p == PlayerO {
+				user = "u2"
+			}
+			_ = g.MakeMove(user, m.x, m.y, m.p)
 		}
 		if !g.IsDraw() {
 			t.Fatalf("expected draw, got winner %v state %v", g.Winner, g.State)
@@ -95,7 +99,7 @@ func TestDrawDetection(t *testing.T) {
 	})
 
 	t.Run("4x4 winLength=3", func(t *testing.T) {
-		g := NewGame("v4", 4, 3)
+		g := NewGame("v4", 4, 3, "u1", "u2")
 		_ = g.MakeMove("u1", 0, 0, PlayerX)
 		_ = g.MakeMove("u2", 0, 1, PlayerO)
 		_ = g.MakeMove("u1", 1, 0, PlayerX)
