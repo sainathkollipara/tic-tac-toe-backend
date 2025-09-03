@@ -1,0 +1,179 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/sainathkollipara/tic-tac-toe-backend/internal/game"
+)
+
+var (
+	ErrGameExists     = errors.New("game already exists")
+	ErrGameNotFound   = errors.New("game not found")
+	ErrNotPlayersTurn = errors.New("not player's turn")
+	ErrGameNotActive  = errors.New("game is not active")
+	ErrInvalidPlayer  = errors.New("invalid player for game")
+)
+
+// GameManager manages active games and enforces turn ordering.
+type GameManager struct {
+	mu          sync.RWMutex
+	games       map[string]*game.Game
+	locks       map[string]*sync.Mutex
+	idempotency map[string]*game.Game // key: gameID|userID|token -> snapshot
+}
+
+// NewManager constructs a GameManager.
+func NewManager() *GameManager {
+	return &GameManager{
+		games:       make(map[string]*game.Game),
+		locks:       make(map[string]*sync.Mutex),
+		idempotency: make(map[string]*game.Game),
+	}
+}
+
+// CreateGame stores a new game.
+func (m *GameManager) CreateGame(g *game.Game) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.games[g.ID]; ok {
+		return ErrGameExists
+	}
+	m.games[g.ID] = g
+	m.locks[g.ID] = &sync.Mutex{}
+	return nil
+}
+
+// GetGame returns a deep copy of the game state.
+func (m *GameManager) GetGame(gameID string) (*game.Game, error) {
+	m.mu.RLock()
+	g, ok := m.games[gameID]
+	if !ok {
+		m.mu.RUnlock()
+		return nil, ErrGameNotFound
+	}
+	// lock per-game to get consistent snapshot
+	plock := m.locks[gameID]
+	m.mu.RUnlock()
+
+	plock.Lock()
+	defer plock.Unlock()
+	return deepCopyGame(g), nil
+}
+
+func keyForIdemp(gameID, userID, token string) string {
+	return fmt.Sprintf("%s|%s|%s", gameID, userID, token)
+}
+
+// MakeMove applies a move with idempotency handling.
+func (m *GameManager) MakeMove(gameID string, userID string, x, y int, clientToken string) (*game.Game, error) {
+	m.mu.Lock()
+	g, ok := m.games[gameID]
+	if !ok {
+		m.mu.Unlock()
+		return nil, ErrGameNotFound
+	}
+	// ensure per-game lock exists
+	plock, ok := m.locks[gameID]
+	if !ok {
+		plock = &sync.Mutex{}
+		m.locks[gameID] = plock
+	}
+	// check idempotency
+	idKey := keyForIdemp(gameID, userID, clientToken)
+	if clientToken != "" {
+		if res, ok := m.idempotency[idKey]; ok {
+			m.mu.Unlock()
+			return deepCopyGame(res), nil
+		}
+	}
+	// lock per-game while holding manager lock to avoid race creating plock
+	plock.Lock()
+	m.mu.Unlock()
+	defer plock.Unlock()
+
+	// validate state
+	if g.State != game.StateActive {
+		return nil, ErrGameNotActive
+	}
+	// determine player's symbol
+	var p game.Player
+	if userID == g.PlayerXID {
+		p = game.PlayerX
+	} else if userID == g.PlayerOID {
+		p = game.PlayerO
+	} else {
+		return nil, ErrInvalidPlayer
+	}
+	// call domain MakeMove
+	err := g.MakeMove(userID, x, y, p)
+	if err != nil {
+		return nil, err
+	}
+	// store idempotency result if token provided
+	if clientToken != "" {
+		m.mu.Lock()
+		m.idempotency[idKey] = deepCopyGame(g)
+		m.mu.Unlock()
+	}
+	return deepCopyGame(g), nil
+}
+
+// Resign marks the opponent as the winner and finishes the game.
+func (m *GameManager) Resign(gameID, userID string) (*game.Game, error) {
+	m.mu.Lock()
+	g, ok := m.games[gameID]
+	if !ok {
+		m.mu.Unlock()
+		return nil, ErrGameNotFound
+	}
+	plock, ok := m.locks[gameID]
+	if !ok {
+		plock = &sync.Mutex{}
+		m.locks[gameID] = plock
+	}
+	plock.Lock()
+	m.mu.Unlock()
+	defer plock.Unlock()
+
+	if g.State != game.StateActive && g.State != game.StatePending {
+		return nil, ErrGameNotActive
+	}
+	var winner game.Player
+	if userID == g.PlayerXID {
+		winner = game.PlayerO
+	} else if userID == g.PlayerOID {
+		winner = game.PlayerX
+	} else {
+		return nil, ErrInvalidPlayer
+	}
+	g.Winner = winner
+	g.State = game.StateFinished
+	return deepCopyGame(g), nil
+}
+
+// deepCopyGame makes a deep copy of a Game struct.
+func deepCopyGame(src *game.Game) *game.Game {
+	if src == nil {
+		return nil
+	}
+	b := make([][]game.Player, src.BoardSize)
+	for i := 0; i < src.BoardSize; i++ {
+		b[i] = make([]game.Player, src.BoardSize)
+		copy(b[i], src.Board[i])
+	}
+	copy := &game.Game{
+		ID:          src.ID,
+		Board:       b,
+		BoardSize:   src.BoardSize,
+		WinLength:   src.WinLength,
+		CurrentTurn: src.CurrentTurn,
+		Winner:      src.Winner,
+		State:       src.State,
+		MoveCount:   src.MoveCount,
+		PlayerXID:   src.PlayerXID,
+		PlayerOID:   src.PlayerOID,
+	}
+	return copy
+}
