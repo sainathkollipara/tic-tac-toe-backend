@@ -1,0 +1,30 @@
+# Binaries
+/bin/
+/dist/
+
+# Build artifacts
+/build/
+*.out
+*.test
+*.prof
+
+# Vendor
+/vendor/
+
+# Go
+*.exe
+*.log
+*.test
+coverage.out
+go.work
+.env
+
+# IDEs
+.vscode/
+.idea/
+
+# macOS
+.DS_Store
+
+# Generated protobufs
+/pkg/pb/*.pb.go
