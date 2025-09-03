@@ -1,0 +1,9 @@
+run:
+  tests: true
+
+linters:
+  enable:
+    - govet
+    - staticcheck
+    - ineffassign
+    - gofmt
