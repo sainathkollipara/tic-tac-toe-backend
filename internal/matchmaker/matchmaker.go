@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sainathkollipara/tic-tac-toe-backend/internal/game"
+	"github.com/sainathkollipara/tic-tac-toe-backend/internal/obs"
 )
 
 // Variant describes a game variant (board size and win length).
@@ -101,6 +102,8 @@ func (m *Matchmaker) StartOrJoin(userID string, v Variant) (*game.Game, error) {
 				delete(m.pendingByUser, opponent)
 				delete(m.pendingByUser, userID)
 				m.games[oppGid] = pg
+				// observability: log that the joining player has joined
+				obs.LogPlayerJoined(pg.ID, userID)
 				return pg, nil
 			}
 		}
@@ -119,6 +122,11 @@ func (m *Matchmaker) StartOrJoin(userID string, v Variant) (*game.Game, error) {
 		m.games[gameID] = g
 		// ensure pendingByUser cleaned for opponent
 		delete(m.pendingByUser, opponent)
+		// observability: log game created and player joined
+		obs.LogGameCreated(gameID, px)
+		if po != "" {
+			obs.LogPlayerJoined(gameID, po)
+		}
 		return g, nil
 	}
 
@@ -129,6 +137,8 @@ func (m *Matchmaker) StartOrJoin(userID string, v Variant) (*game.Game, error) {
 	g.State = game.StatePending
 	m.games[gameID] = g
 	m.pendingByUser[userID] = gameID
+	// observability: log pending game creation
+	obs.LogGameCreated(gameID, userID)
 	return g, nil
 }
 
@@ -172,6 +182,8 @@ func (m *Matchmaker) JoinGame(userID, gameID string) (*game.Game, error) {
 	for id := range remove {
 		delete(m.pendingByUser, id)
 	}
+	// observability: joining player
+	obs.LogPlayerJoined(gameID, userID)
 	return g, nil
 }
 

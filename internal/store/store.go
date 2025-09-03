@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/sainathkollipara/tic-tac-toe-backend/internal/game"
+	"github.com/sainathkollipara/tic-tac-toe-backend/internal/obs"
 )
 
 var (
@@ -54,6 +56,8 @@ func (m *GameManager) CreateGame(g *game.Game) error {
 	}
 	m.games[g.ID] = deepCopyGame(g)
 	m.locks[g.ID] = &sync.Mutex{}
+	// observability: game created
+	obs.LogGameCreated(g.ID, g.PlayerXID)
 	return nil
 }
 
@@ -119,13 +123,28 @@ func (m *GameManager) MakeMove(gameID string, userID string, x, y int, clientTok
 		return nil, ErrInvalidPlayer
 	}
 	// call domain MakeMove
+	start := time.Now()
 	err := g.MakeMove(userID, x, y, p)
+	dur := time.Since(start)
 	if err != nil {
 		return nil, err
 	}
-	// if game finished, update stats
+	// observability: record move
+	obs.LogMove(g.ID, userID, x, y, "ok", dur)
+	// if game finished, update stats and emit finished metric/log
 	if g.State == game.StateFinished {
 		m.updateStatsOnGameEnd(g)
+		// outcome mapping
+		out := "draw"
+		switch g.Winner {
+		case game.PlayerX:
+			out = "X"
+		case game.PlayerO:
+			out = "O"
+		case game.PlayerNone:
+			out = "draw"
+		}
+		obs.LogGameFinished(g.ID, out)
 	}
 	// store idempotency result if token provided
 	if clientToken != "" {
@@ -167,6 +186,17 @@ func (m *GameManager) Resign(gameID, userID string) (*game.Game, error) {
 	g.Winner = winner
 	g.State = game.StateFinished
 	m.updateStatsOnGameEnd(g)
+	// observability: finished
+	out := "draw"
+	switch g.Winner {
+	case game.PlayerX:
+		out = "X"
+	case game.PlayerO:
+		out = "O"
+	case game.PlayerNone:
+		out = "draw"
+	}
+	obs.LogGameFinished(g.ID, out)
 	return deepCopyGame(g), nil
 }
 
@@ -239,4 +269,20 @@ func deepCopyGame(src *game.Game) *game.Game {
 		PlayerOID:   src.PlayerOID,
 	}
 	return copy
+}
+
+// UpsertGame stores or replaces a game regardless of previous existence.
+func (m *GameManager) UpsertGame(g *game.Game) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.games[g.ID] = deepCopyGame(g)
+	if _, ok := m.locks[g.ID]; !ok {
+		m.locks[g.ID] = &sync.Mutex{}
+	}
+	// observability: if game is pending or active, increment appropriate gauges
+	if g.State == game.StatePending {
+		obs.IncPendingGames()
+	} else if g.State == game.StateActive {
+		obs.IncActiveGames()
+	}
 }
