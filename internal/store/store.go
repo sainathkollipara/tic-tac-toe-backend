@@ -16,12 +16,23 @@ var (
 	ErrInvalidPlayer  = errors.New("invalid player for game")
 )
 
+// UserStats holds per-user aggregated statistics.
+type UserStats struct {
+	Wins   int
+	Losses int
+	Draws  int
+}
+
 // GameManager manages active games and enforces turn ordering.
 type GameManager struct {
 	mu          sync.RWMutex
 	games       map[string]*game.Game
 	locks       map[string]*sync.Mutex
 	idempotency map[string]*game.Game // key: gameID|userID|token -> snapshot
+
+	// stats
+	stats   map[string]*UserStats
+	statsMu sync.RWMutex
 }
 
 // NewManager constructs a GameManager.
@@ -30,6 +41,7 @@ func NewManager() *GameManager {
 		games:       make(map[string]*game.Game),
 		locks:       make(map[string]*sync.Mutex),
 		idempotency: make(map[string]*game.Game),
+		stats:       make(map[string]*UserStats),
 	}
 }
 
@@ -40,7 +52,7 @@ func (m *GameManager) CreateGame(g *game.Game) error {
 	if _, ok := m.games[g.ID]; ok {
 		return ErrGameExists
 	}
-	m.games[g.ID] = g
+	m.games[g.ID] = deepCopyGame(g)
 	m.locks[g.ID] = &sync.Mutex{}
 	return nil
 }
@@ -111,6 +123,10 @@ func (m *GameManager) MakeMove(gameID string, userID string, x, y int, clientTok
 	if err != nil {
 		return nil, err
 	}
+	// if game finished, update stats
+	if g.State == game.StateFinished {
+		m.updateStatsOnGameEnd(g)
+	}
 	// store idempotency result if token provided
 	if clientToken != "" {
 		m.mu.Lock()
@@ -150,7 +166,54 @@ func (m *GameManager) Resign(gameID, userID string) (*game.Game, error) {
 	}
 	g.Winner = winner
 	g.State = game.StateFinished
+	m.updateStatsOnGameEnd(g)
 	return deepCopyGame(g), nil
+}
+
+// GetUserStats returns a copy of the user's stats; zeroed if none exist.
+func (m *GameManager) GetUserStats(userID string) *UserStats {
+	m.statsMu.RLock()
+	defer m.statsMu.RUnlock()
+	if s, ok := m.stats[userID]; ok {
+		// return a copy
+		return &UserStats{Wins: s.Wins, Losses: s.Losses, Draws: s.Draws}
+	}
+	return &UserStats{}
+}
+
+// updateStatsOnGameEnd updates per-user stats when a game finishes.
+func (m *GameManager) updateStatsOnGameEnd(g *game.Game) {
+	// Acquire stats lock for update
+	m.statsMu.Lock()
+	defer m.statsMu.Unlock()
+	px := g.PlayerXID
+	po := g.PlayerOID
+	// ensure entries exist
+	if _, ok := m.stats[px]; !ok {
+		m.stats[px] = &UserStats{}
+	}
+	if po != "" {
+		if _, ok := m.stats[po]; !ok {
+			m.stats[po] = &UserStats{}
+		}
+	}
+	// Winner handling
+	switch g.Winner {
+	case game.PlayerX:
+		m.stats[px].Wins++
+		if po != "" {
+			m.stats[po].Losses++
+		}
+	case game.PlayerO:
+		m.stats[po].Wins++
+		m.stats[px].Losses++
+	case game.PlayerNone:
+		// draw
+		m.stats[px].Draws++
+		if po != "" {
+			m.stats[po].Draws++
+		}
+	}
 }
 
 // deepCopyGame makes a deep copy of a Game struct.
