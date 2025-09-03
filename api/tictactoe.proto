@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+package tictoe.v1;
+
+option go_package = "github.com/sainathkollipara/tic-tac-toe-backend/pkg/pb;tictoe_v1";
+
+enum Player {
+  PLAYER_UNSPECIFIED = 0;
+  PLAYER_X = 1;
+  PLAYER_O = 2;
+  PLAYER_NONE = 3;
+}
+
+enum GameStateEnum {
+  GAME_STATE_UNSPECIFIED = 0;
+  PENDING = 1;
+  ACTIVE = 2;
+  FINISHED = 3;
+}
+
+enum Winner {
+  WINNER_UNSPECIFIED = 0;
+  WINNER_X = 1;
+  WINNER_O = 2;
+  WINNER_DRAW = 3;
+  WINNER_NONE = 4;
+}
+
+message PlayerInfo {
+  string user_id = 1;
+  Player player = 2;
+}
+
+message GameSummary {
+  string game_id = 1;
+  repeated PlayerInfo players = 2;
+  GameStateEnum state = 3;
+  int32 board_size = 4;
+  int32 win_length = 5;
+}
+
+message GameState {
+  string game_id = 1;
+  int32 board_size = 2;
+  repeated Player board = 3;
+  Player current_turn = 4;
+  Winner winner = 5;
+  GameStateEnum state = 6;
+  repeated PlayerInfo players = 7;
+  int64 updated_at_unix = 8;
+}
+
+message Move {
+  string user_id = 1;
+  int32 x = 2;
+  int32 y = 3;
+  int64 at_unix = 4;
+}
+
+message MoveResult {
+  bool success = 1;
+  string error = 2;
+  GameState game_state = 3;
+}
+
+enum GameEventType {
+  GAME_EVENT_UNSPECIFIED = 0;
+  EVENT_MOVE = 1;
+  EVENT_STATE = 2;
+  EVENT_RESIGN = 3;
+  EVENT_START = 4;
+  EVENT_END = 5;
+}
+
+message GameEvent {
+  GameEventType type = 1;
+  Move move = 2;
+  GameState snapshot = 3;
+  int64 timestamp_unix = 4;
+}
+
+message StartOrJoinRequest {
+  string user_id = 1;
+  int32 board_size = 2;
+  int32 win_length = 3;
+}
+
+message ListPendingRequest {
+  string user_id = 1;
+  int32 board_size = 2;
+  int32 win_length = 3;
+}
+
+message JoinGameRequest {
+  string user_id = 1;
+  string game_id = 2;
+}
+
+message WatchGameRequest {
+  string user_id = 1;
+  string game_id = 2;
+  string resume_token = 3;
+}
+
+message MakeMoveRequest {
+  string user_id = 1;
+  string game_id = 2;
+  int32 x = 3;
+  int32 y = 4;
+  string idempotency_token = 5;
+}
+
+message GetGameRequest {
+  string user_id = 1;
+  string game_id = 2;
+}
+
+message ResignGameRequest {
+  string user_id = 1;
+  string game_id = 2;
+}
+
+message GetUserStatsRequest {
+  string user_id = 1;
+}
+
+message UserStats {
+  int32 wins = 1;
+  int32 losses = 2;
+  int32 draws = 3;
+}
+
+service MatchmakingService {
+  rpc StartOrJoinGame(StartOrJoinRequest) returns (GameSummary);
+  rpc ListPendingGames(ListPendingRequest) returns (stream GameSummary);
+  rpc JoinGame(JoinGameRequest) returns (GameSummary);
+}
+
+service GameService {
+  rpc WatchGame(WatchGameRequest) returns (stream GameEvent);
+  rpc MakeMove(MakeMoveRequest) returns (MoveResult);
+  rpc GetGame(GetGameRequest) returns (GameState);
+  rpc ResignGame(ResignGameRequest) returns (GameState);
+}
+
+service StatsService {
+  rpc GetUserStats(GetUserStatsRequest) returns (UserStats);
+}
